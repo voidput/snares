@@ -126,6 +126,18 @@ code {
   border-radius: 3px;
 }
 
+/* A chip that switches a kind of place on or off. */
+.chip.toggle {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.chip.toggle.on {
+  opacity: 1;
+  text-decoration: none;
+  border-color: rgba(var(--accent-rgb), 0.7);
+  background: rgba(var(--accent-rgb), 0.08);
+}
+
 /* A chat command that copies itself when pressed. */
 button.command {
   display: inline-flex;

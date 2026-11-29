@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { timeToReach, travelTime, speedAt } from "./kinematics";
 import {
+  easeFactor,
+  flyOut,
+  groupOf,
   anchorWeights,
   approaches,
   bestCatches,
@@ -481,5 +484,37 @@ describe("jammer dead zones", () => {
     expect(jammedAt([1_020_000, 0, 0], bodies).map((b) => b.id)).toEqual(["outlaw"]);
     expect(monitoredAt([1_040_000, 0, 0], bodies).map((b) => b.id)).toEqual(["array"]);
     expect(jammedAt([1_040_000, 0, 0], bodies)).toEqual([]);
+  });
+});
+
+describe("ease of reach", () => {
+  it("points the flight out at the marker whose line passes the spot", () => {
+    const [leg] = solvePlan({ ...base, originIds: [named("Hurston").id], destIds: ["RR_ARC_L1"] });
+    const out = flyOut(leg.snare, leg.dest, stanton.bodies)!;
+    expect(out.toward.name).toBe("Hurston");
+    expect(out.distance).toBeCloseTo(leg.distance, 0);
+    expect(out.miss).toBeLessThan(1);
+  });
+
+  it("marks a spot down by the flight out to it", () => {
+    expect(easeFactor(0, 50_000)).toBe(1);
+    expect(easeFactor(50_000, 50_000)).toBe(0.5);
+    expect(easeFactor(1e9, 0)).toBe(1);
+    expect(easeFactor(Infinity, 50_000)).toBe(0);
+  });
+});
+
+describe("narrowing the search", () => {
+  it("keeps only the kinds of origin asked for", () => {
+    const bodies = stanton.bodies;
+    const byId = new Map(bodies.map((b) => [b.id, b]));
+    const dest = byId.get("RR_ARC_L1")!;
+    const options = { radius: 20_000, spread: "auto" as const };
+    const planets = bestCatches(bodies, dest, { ...options, include: (b) => groupOf(b) === "planet" });
+    expect(planets.length).toBeGreaterThan(0);
+    for (const c of planets) for (const id of c.originIds) expect(byId.get(id)!.kind).toBe("planet");
+    expect(bestCatches(bodies, dest, { ...options, include: () => false })).toEqual([]);
+    const held = bestCatches(bodies, dest, { ...options, mode: "dampen", dampenRange: 12_000, include: (b) => groupOf(b) === "jump" });
+    for (const c of held) for (const id of c.originIds) expect(byId.get(id)!.kind).toBe("jump");
   });
 });
