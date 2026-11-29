@@ -27,6 +27,7 @@ import { ownHold, planFleet, type FleetShip } from "./lib/fleet";
 import { exportPlans, loadPlans, mergePlans, parsePlanFile, storePlans, upsertPlan, type SavedPlan } from "./lib/plans";
 import { decodeState, DEFAULT_STATE, encodeState, MAX_FLEET, type FleetRole, type PlanState } from "./lib/share";
 import { parseShowLocation } from "./lib/showlocation";
+import { snareHits } from "./lib/hits";
 import type { Body, Universe } from "./lib/types";
 import { carrierOf, holdWindow, lastStops, rotateZ, turned, turnFrom, turnIn, turnSpeed } from "./lib/spin";
 import { add, distance, dot, length, sub } from "./lib/vec";
@@ -340,6 +341,11 @@ export function App() {
     .map(([id, weight]) => `${id}:${weight}`)
     .join(",");
   const weights = useMemo(() => anchorWeights(bodies, state.weights), [bodies, weightsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The reverse of the plan: everything a snare at the pasted position would pull out.
+  const hits = useMemo(
+    () => (player ? snareHits(player, bodies, { radius: state.radius, spread: state.spread, drift: state.drift, weights }) : undefined),
+    [player, bodies, state.radius, state.spread, state.drift, weights],
+  );
   const deviceKey = `${system?.name}|${state.radius}|${state.spread}|${state.mode}|${state.dampen}|${weightsKey}|${standoff}|${state.careComms}`;
   const catchKey = `${deviceKey}|${state.destIds[0] ?? ""}`;
   const catchOptions = { radius: state.radius, spread: state.spread, mode: state.mode, dampenRange: state.dampen, weights, standoff, drift: state.drift };
@@ -521,6 +527,16 @@ export function App() {
     });
   };
 
+  /** The chat command, as a button that copies it. */
+  const showLocationCommand = (
+    <button type="button" className="command" title="Copy /showlocation" onClick={() => copy("command", "/showlocation")}>
+      <code>/showlocation</code>
+      <span className="command-state" aria-live="polite">
+        {copied === "command" ? "copied" : "copy"}
+      </span>
+    </button>
+  );
+
   if (error) return <div className="splash">Could not load game data: {error}</div>;
   if (!universe || !system) return <div className="splash">Loading game data…</div>;
 
@@ -640,6 +656,72 @@ export function App() {
                 );
               })}
             </ol>
+          )}
+        </section>
+        <section>
+          <h2>A snare right here</h2>
+          <p className="note first">
+            Type {showLocationCommand} in game chat and paste the result to see what a {formatDistance(state.radius)} snare at that
+            spot pulls out of quantum.
+          </p>
+          <textarea
+            rows={2}
+            spellCheck={false}
+            aria-label="Pasted /showlocation output"
+            placeholder="Coordinates: x:… y:… z:…"
+            value={locationText}
+            onChange={(e) => setLocationText(e.target.value)}
+          />
+          {locationText.trim() !== "" && !player && <p className="warn">No coordinates found in that text.</p>}
+          {hits && hits.length === 0 && (
+            <p className="warn">
+              No route in {system.name} crosses a snare there. Coordinates are read as {system.name}'s; pick the system you are in.
+            </p>
+          )}
+          {hits && hits.length > 0 && (
+            <>
+              <p className="note">
+                Traffic into {hits.length} {hits.length === 1 ? "place" : "places"} crosses this spot. Pick one to plan it.
+              </p>
+              <ol className="approaches">
+                {hits.slice(0, 12).map(({ dest, routes }) => {
+                  const full = routes.filter((r) => r.coverage >= 0.999);
+                  const part = routes.filter((r) => r.coverage < 0.999);
+                  const on =
+                    state.destIds.length === 1 &&
+                    state.destIds[0] === dest.id &&
+                    routes.length === state.originIds.length &&
+                    routes.every((r) => state.originIds.includes(r.origin.id));
+                  return (
+                    <li key={dest.id}>
+                      <button
+                        className={on ? "approach on" : "approach"}
+                        title={`Plan the catch into ${dest.name} from these origins`}
+                        onClick={() => update({ destIds: [dest.id], originIds: routes.map((r) => r.origin.id), activeLeg: 0 })}
+                      >
+                        <span className="approach-line">
+                          <span className="arrow">→</span> {dest.name}
+                          <span className="count">
+                            {full.length > 0 ? `${full.length} in full` : ""}
+                            {full.length > 0 && part.length > 0 ? ", " : ""}
+                            {part.length > 0 ? `${part.length} in part` : ""}
+                          </span>
+                        </span>
+                        <span className="approach-detail">
+                          from{" "}
+                          {[
+                            ...full.slice(0, 6).map((r) => r.origin.name),
+                            ...part.slice(0, Math.max(0, 6 - full.length)).map((r) => `${r.origin.name} ${formatPercent(r.coverage)}`),
+                          ].join(", ")}
+                          {routes.length > 6 ? `, +${routes.length - 6} more` : ""}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+              {hits.length > 12 && <p className="note">And {hits.length - 12} more with less traffic.</p>}
+            </>
           )}
         </section>
             </>
@@ -1512,7 +1594,7 @@ export function App() {
           <section>
             <h2>Check your position</h2>
             <p className="note">
-              Type <code>/showlocation</code> in game chat and paste the result.
+              Type {showLocationCommand} in game chat and paste the result.
             </p>
             <textarea
               rows={2}

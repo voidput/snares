@@ -1,10 +1,18 @@
 ---
 title: Changelog
 tags: [changelog]
-updated: 2026-11-24
+updated: 2026-11-28
 ---
 
 # Changelog
+
+## 2026-11-28 — A snare right here
+
+Type: Added. Effort: L1.
+
+- Scout: paste `/showlocation` output and see what a snare at that spot pulls out: each destination whose traffic crosses it, the origins covered in full or in part, heaviest first. Picking one loads it as the plan. Same pasted position as Verify, and it shows on the map.
+- `/showlocation` in the page is a button that copies the command.
+- `src/lib/hits.ts` (`snareHits`): last run of each plotted route only, and not inside a destination's arrival sphere.
 
 ## 2026-11-24 — Levski, and PTU data
 
