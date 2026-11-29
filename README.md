@@ -37,6 +37,7 @@ file. Runs on GitHub Pages.
   again), each leg solved on its own.
 - **Getting there**: which quantum line to fly and how far out to cut the drive.
 - **Position check**: paste `/showlocation` output to see if you are in place.
+- **A snare right here**: paste `/showlocation` output in Scout to list every route a snare at that spot would catch, and plan any of them in a click. The command copies when pressed.
 - **Target timing** by quantum drive, as an estimate.
 - **Map**: pan, zoom from system scale down to the 20 km snare, rotate into 3D.
 - **Blocked routes** plotted round the body by its orbital markers, as the game does, with the marker offered as a place to catch.
