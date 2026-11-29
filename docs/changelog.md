@@ -16,6 +16,14 @@ Type: Added. Effort: L1.
 - Scout: **Easy to reach** (Ignore, Prefer, Strongly) marks a spot down by how far out from its destination it sits: half its weight at 500 km or 100 km. Every scout result now says how to get there without timing a drop-out: from the destination, fly so far toward a named marker (`flyOut` in `src/lib/plan.ts`). Fly in shows the same line for the plan.
 - `src/lib/hits.ts` (`snareHits`): last run of each plotted route only, and not inside a destination's arrival sphere.
 
+## 2026-11-26 — Game data baked at deploy
+
+Type: Changed. Effort: L1.
+
+- Pages bakes `public/data` from the newest sc-gamedata-dumps releases on every deploy (LIVE: latest release, PTU: newest prerelease); no more data commits or data pull requests, which `main`'s required `check` blocked.
+- `data-sync.yml` redeploys daily (skipped when `data/source.json` on the site already shows the same tags and revisions) and when sc-gamedata dispatches it after a publish.
+- The committed `universe*.json` stay as the `npm run dev` fallback.
+
 ## 2026-11-24 — Levski, and PTU data
 
 Type: Added, Fixed. Effort: L2.
