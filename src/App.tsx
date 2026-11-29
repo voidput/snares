@@ -16,17 +16,23 @@ import {
   bestCatches,
   evaluateLeg,
   monitoredAt,
+  easeFactor,
+  flyOut,
+  groupOf,
+  PLACE_GROUPS,
   scanTargets,
   solvePlan,
   weightOf,
   spreadOf,
   type Catch,
+  type PlaceGroup,
   type SpreadMode,
 } from "./lib/plan";
 import { ownHold, planFleet, type FleetShip } from "./lib/fleet";
 import { exportPlans, loadPlans, mergePlans, parsePlanFile, storePlans, upsertPlan, type SavedPlan } from "./lib/plans";
 import { decodeState, DEFAULT_STATE, encodeState, MAX_FLEET, type FleetRole, type PlanState } from "./lib/share";
 import { parseShowLocation } from "./lib/showlocation";
+import { snareHits } from "./lib/hits";
 import type { Body, Universe } from "./lib/types";
 import { carrierOf, holdWindow, lastStops, rotateZ, turned, turnFrom, turnIn, turnSpeed } from "./lib/spin";
 import { add, distance, dot, length, sub } from "./lib/vec";
@@ -47,6 +53,13 @@ const WATCHED_PENALTY = 0.2;
 /** A fleeing ship's speed in m/s, for "how long until they reach safety". */
 const RUN_SPEED = 1000;
 
+/** How hard the scout leans on ease of reach: the flight out from the destination, in metres, that halves a spot's score. */
+const EASE: { label: string; half: number; title: string }[] = [
+  { label: "Ignore", half: 0, title: "Rank by traffic alone" },
+  { label: "Prefer", half: 500_000, title: "A spot 500 km out from its destination scores half" },
+  { label: "Strongly", half: 100_000, title: "A spot 100 km out from its destination scores half" },
+];
+
 const SPREADS: { label: string; value: SpreadMode }[] = [
   { label: "Auto", value: "auto" },
   { label: "Exact", value: "exact" },
@@ -54,6 +67,15 @@ const SPREADS: { label: string; value: SpreadMode }[] = [
   { label: "50 km", value: 50_000 },
   { label: "100 km", value: 100_000 },
 ];
+
+interface ScanResult {
+  destId: string;
+  best: Catch;
+  value: number;
+  watched: boolean;
+  /** How to fly out to the spot from its destination: the marker to point at, how far, and how far off that line, metres. */
+  reach?: { toward: string; distance: number; miss: number };
+}
 
 type SetupTab = "scout" | "route" | "ship" | "plans";
 type ResultTab = "details" | "fly" | "verify" | "timing";
@@ -138,11 +160,15 @@ export function App() {
   const [copied, setCopied] = useState<string>();
   const [catches, setCatches] = useState<{ key: string; list: Catch[] }>();
   const [allChips, setAllChips] = useState(false);
+  /** Kinds of place the searches leave out. A search setting, not part of the plan or its link. */
+  const [skipGroups, setSkipGroups] = useState<PlaceGroup[]>([]);
+  /** Index into EASE: how much the scout marks a spot down for a long sublight leg. Also a search setting. */
+  const [ease, setEase] = useState(0);
   const [scan, setScan] = useState<{
     key: string;
     done: number;
     total: number;
-    results: { destId: string; best: Catch; value: number; watched: boolean }[];
+    results: ScanResult[];
   }>();
   /** What a second press will wipe: "reset", or the id of a saved plan. */
   const [armed, setArmed] = useState<string>();
@@ -340,17 +366,25 @@ export function App() {
     .map(([id, weight]) => `${id}:${weight}`)
     .join(",");
   const weights = useMemo(() => anchorWeights(bodies, state.weights), [bodies, weightsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const deviceKey = `${system?.name}|${state.radius}|${state.spread}|${state.mode}|${state.dampen}|${weightsKey}|${standoff}|${state.careComms}`;
+  // The reverse of the plan: everything a snare at the pasted position would pull out.
+  const hits = useMemo(
+    () => (player ? snareHits(player, bodies, { radius: state.radius, spread: state.spread, drift: state.drift, weights }) : undefined),
+    [player, bodies, state.radius, state.spread, state.drift, weights],
+  );
+  const skipKey = skipGroups.join();
+  const easeHalf = EASE[ease]?.half ?? 0;
+  const counted = (b: Body) => !skipGroups.includes(groupOf(b));
+  const deviceKey = `${system?.name}|${state.radius}|${state.spread}|${state.mode}|${state.dampen}|${weightsKey}|${standoff}|${state.careComms}|${skipKey}|${easeHalf}`;
   const catchKey = `${deviceKey}|${state.destIds[0] ?? ""}`;
-  const catchOptions = { radius: state.radius, spread: state.spread, mode: state.mode, dampenRange: state.dampen, weights, standoff, drift: state.drift };
+  const catchOptions = { radius: state.radius, spread: state.spread, mode: state.mode, dampenRange: state.dampen, weights, standoff, drift: state.drift, include: counted };
 
   // A scan belongs to one system and one device; a change to either stops it.
   useEffect(() => () => void scanRun.current++, [deviceKey]);
   const scanned = scan?.key === deviceKey ? scan : undefined;
   const runScan = () => {
     const run = ++scanRun.current;
-    const targets = scanTargets(bodies);
-    const found: { destId: string; best: Catch; value: number; watched: boolean }[] = [];
+    const targets = scanTargets(bodies).filter(counted);
+    const found: ScanResult[] = [];
     let next = 0;
     // In slices, so the page stays responsive and the list fills in as it goes.
     const slice = () => {
@@ -364,8 +398,7 @@ export function App() {
           // inside any monitored zone's reach, so the destination stands for it.
           // A jammer's dead zone is tens of km across, so there the planned spot itself decides.
           const dest = targets[next];
-          const spot = dest.jammer
-            ? solvePlan({
+          const spot = solvePlan({
                 bodies,
                 originIds: best.originIds,
                 destIds: [dest.id],
@@ -376,12 +409,15 @@ export function App() {
                 mode: state.mode,
                 dampenRange: state.dampen,
                 standoff,
-              })[0]?.snare
-            : undefined;
-          const watched = monitoredAt(spot ?? dest.pos, bodies).length > 0;
+              })[0]?.snare;
+          const watched = monitoredAt(dest.jammer && spot ? spot : dest.pos, bodies).length > 0;
           // Watched space is a worse place to work, when that matters to you.
           const penalty = state.careComms && watched ? WATCHED_PENALTY : 1;
-          found.push({ destId: targets[next].id, best, value: best.score * weightOf(targets[next], weights) * penalty, watched });
+          // So is a spot a long way out: the nearer the destination, the less there is to fly or time.
+          const line = spot ? flyOut(spot, dest, bodies) : undefined;
+          const reach = line ? { toward: line.toward.name, distance: line.distance, miss: line.miss } : undefined;
+          const easy = easeFactor(spot ? distance(spot, dest.pos) : Infinity, easeHalf);
+          found.push({ destId: targets[next].id, best, value: best.score * weightOf(targets[next], weights) * penalty * easy, watched, reach });
         }
         next++;
       }
@@ -521,6 +557,16 @@ export function App() {
     });
   };
 
+  /** The chat command, as a button that copies it. */
+  const showLocationCommand = (
+    <button type="button" className="command" title="Copy /showlocation" onClick={() => copy("command", "/showlocation")}>
+      <code>/showlocation</code>
+      <span className="command-state" aria-live="polite">
+        {copied === "command" ? "copied" : "copy"}
+      </span>
+    </button>
+  );
+
   if (error) return <div className="splash">Could not load game data: {error}</div>;
   if (!universe || !system) return <div className="splash">Loading game data…</div>;
 
@@ -535,6 +581,7 @@ export function App() {
   // What this view is about: the focused ship's own mode, which for a holder is dampening.
   const spotDampening = leg?.mode === "dampen";
   const own = leg && leg.mode === "snare" && focusShip && leg.routes.length > 0 ? ownHold(leg, focusShip.device.dampen) : undefined;
+  const outFromDest = leg ? flyOut(leg.snare, leg.dest, bodies) : undefined;
   const addShip = (role: FleetRole) => {
     if (state.fleet.length < MAX_FLEET) update({ fleet: [...state.fleet, { role }] });
   };
@@ -555,6 +602,54 @@ export function App() {
             Checks every destination in the system and ranks the spots where one {dampening ? "dampener" : "snare"} takes
             the most traffic. Uses your ship and departure spread.
           </p>
+          <label className="field-label" title="Only traffic between the kinds of place switched on is counted">
+            Count traffic between
+          </label>
+          <div className="chips" role="group" aria-label="Kinds of place to count">
+            {PLACE_GROUPS.filter((g) => bodies.some((b) => !b.on && !b.hidden && b.kind !== "star" && b.kind !== "marker" && groupOf(b) === g.id)).map((g) => {
+              const on = !skipGroups.includes(g.id);
+              return (
+                <button
+                  key={g.id}
+                  className={on ? "chip toggle on" : "chip toggle"}
+                  aria-pressed={on}
+                  onClick={() => setSkipGroups(on ? [...skipGroups, g.id] : skipGroups.filter((x) => x !== g.id))}
+                >
+                  {g.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="quick">
+            <button onClick={() => setSkipGroups([])} disabled={skipGroups.length === 0}>
+              all
+            </button>
+            <button onClick={() => setSkipGroups(PLACE_GROUPS.map((g) => g.id).filter((id) => id !== "planet"))}>planets only</button>
+            <button onClick={() => setSkipGroups(PLACE_GROUPS.map((g) => g.id).filter((id) => id !== "station" && id !== "jump"))}>
+              stations + gateways
+            </button>
+          </div>
+          <label className="field-label" title="Mark a spot down by how far out from its destination you have to fly">
+            Easy to reach
+          </label>
+          <div className="segmented">
+            {EASE.map((option, index) => (
+              <button key={option.label} className={ease === index ? "on" : undefined} title={option.title} onClick={() => setEase(index)}>
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <p className="note">
+            {easeHalf > 0
+              ? `A spot ${formatDistance(easeHalf)} out from its destination scores half, and less the farther out it sits. Where on its corridor a spot sits follows the placement slider.`
+              : "Spots are ranked by traffic alone. Each result still says how to fly out to it."}
+          </p>
+          {skipGroups.length > 0 && (
+            <p className="note">
+              Left out: {PLACE_GROUPS.filter((g) => skipGroups.includes(g.id)).map((g) => g.label.toLowerCase()).join(", ")}. They are skipped
+              as destinations here and as origins in both searches.
+            </p>
+          )}
           <p className="note">
             Weighting. Hot: city planet 10, refinery station 9, full-service hub 8, gateway into a live system 7.
             Lesser: other serviced station 4, planet 3, moon 2. Cold: gateway to a system not in the game 0.5, comm array
@@ -611,7 +706,7 @@ export function App() {
           )}
           {scanned && scanned.results.length > 0 && (
             <ol className="approaches">
-              {scanned.results.map(({ destId, best, watched }, index) => {
+              {scanned.results.map(({ destId, best, watched, reach }, index) => {
                 const dest = byId.get(destId);
                 if (!dest) return null;
                 const text = describeCatch(best);
@@ -635,11 +730,87 @@ export function App() {
                       <span className="approach-detail">
                         {text.title}: {text.names}
                       </span>
+                      <span className="approach-detail">
+                        {!reach ? (
+                          `No marker to fly toward from ${dest.name}.`
+                        ) : (
+                          <>
+                            Get there: from {dest.name} fly <b>{formatDistance(reach.distance)}</b> toward {reach.toward}
+                            {reach.miss > 500 ? `, ${formatDistance(reach.miss)} off that line` : ", dead on"}
+                          </>
+                        )}
+                      </span>
                     </button>
                   </li>
                 );
               })}
             </ol>
+          )}
+        </section>
+        <section>
+          <h2>A snare right here</h2>
+          <p className="note first">
+            Type {showLocationCommand} in game chat and paste the result to see what a {formatDistance(state.radius)} snare at that
+            spot pulls out of quantum.
+          </p>
+          <textarea
+            rows={2}
+            spellCheck={false}
+            aria-label="Pasted /showlocation output"
+            placeholder="Coordinates: x:… y:… z:…"
+            value={locationText}
+            onChange={(e) => setLocationText(e.target.value)}
+          />
+          {locationText.trim() !== "" && !player && <p className="warn">No coordinates found in that text.</p>}
+          {hits && hits.length === 0 && (
+            <p className="warn">
+              No route in {system.name} crosses a snare there. Coordinates are read as {system.name}'s; pick the system you are in.
+            </p>
+          )}
+          {hits && hits.length > 0 && (
+            <>
+              <p className="note">
+                Traffic into {hits.length} {hits.length === 1 ? "place" : "places"} crosses this spot. Pick one to plan it.
+              </p>
+              <ol className="approaches">
+                {hits.slice(0, 12).map(({ dest, routes }) => {
+                  const full = routes.filter((r) => r.coverage >= 0.999);
+                  const part = routes.filter((r) => r.coverage < 0.999);
+                  const on =
+                    state.destIds.length === 1 &&
+                    state.destIds[0] === dest.id &&
+                    routes.length === state.originIds.length &&
+                    routes.every((r) => state.originIds.includes(r.origin.id));
+                  return (
+                    <li key={dest.id}>
+                      <button
+                        className={on ? "approach on" : "approach"}
+                        title={`Plan the catch into ${dest.name} from these origins`}
+                        onClick={() => update({ destIds: [dest.id], originIds: routes.map((r) => r.origin.id), activeLeg: 0 })}
+                      >
+                        <span className="approach-line">
+                          <span className="arrow">→</span> {dest.name}
+                          <span className="count">
+                            {full.length > 0 ? `${full.length} in full` : ""}
+                            {full.length > 0 && part.length > 0 ? ", " : ""}
+                            {part.length > 0 ? `${part.length} in part` : ""}
+                          </span>
+                        </span>
+                        <span className="approach-detail">
+                          from{" "}
+                          {[
+                            ...full.slice(0, 6).map((r) => r.origin.name),
+                            ...part.slice(0, Math.max(0, 6 - full.length)).map((r) => `${r.origin.name} ${formatPercent(r.coverage)}`),
+                          ].join(", ")}
+                          {routes.length > 6 ? `, +${routes.length - 6} more` : ""}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+              {hits.length > 12 && <p className="note">And {hits.length - 12} more with less traffic.</p>}
+            </>
           )}
         </section>
             </>
@@ -832,6 +1003,7 @@ export function App() {
               <p className="note">
                 Don't know where targets come from? This picks the origins for you: the largest sets of places a single
                 {dampening ? " dampener position holds" : " snare position covers"} in full.
+                {skipGroups.length > 0 && " Narrowed in Scout: some kinds of place are left out."}
               </p>
               {suggestions && suggestions.length === 0 && (
                 <p className="warn">No clear route into {dests[0].name} can be covered with this {dampening ? "dampener" : "snare"}.</p>
@@ -1447,6 +1619,13 @@ export function App() {
           <section>
             <h2>Getting there</h2>
             <p className="note">Quantum toward a marker and cut the drive early. Pick where you start, or see the closest lines from anywhere.</p>
+            {outFromDest && (
+              <p className="note">
+                No timing needed: from {leg.dest.name}, point at {outFromDest.toward.name} and fly until {leg.dest.name} reads{" "}
+                <b>{formatDistance(outFromDest.distance)}</b>
+                {outFromDest.miss > 500 ? `. That line passes ${formatDistance(outFromDest.miss)} from the spot.` : ". That line runs through the spot."}
+              </p>
+            )}
             <div className="dest-row">
               <span className="leg-no">⌂</span>
               {start ? (
@@ -1512,7 +1691,7 @@ export function App() {
           <section>
             <h2>Check your position</h2>
             <p className="note">
-              Type <code>/showlocation</code> in game chat and paste the result.
+              Type {showLocationCommand} in game chat and paste the result.
             </p>
             <textarea
               rows={2}

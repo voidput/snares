@@ -1,7 +1,7 @@
 ---
 title: Architecture
 tags: [architecture, solver, data]
-updated: 2026-11-14
+updated: 2026-11-28
 ---
 
 # Architecture
@@ -31,6 +31,7 @@ Static single-page app (Vite, React, TypeScript). No backend. Deployed to GitHub
 | `src/lib/fleet.ts` | Several ships on one leg: `planFleet` gives each a role and a `Leg`; `entryPoints` and `ownHold` say where a snare leaves its catch and whether a dampener reaches it. |
 | `src/components/Tabs.tsx` | `TabList` / `TabPanel`: the left rail and the result tabs. One tab stop, arrow keys move. |
 | `src/lib/showlocation.ts` | Parse pasted in-game coordinates. |
+| `src/lib/hits.ts` | `snareHits`: the planner in reverse. Every destination with a route crossing a snare at a given point, by traffic weight. Shown in Scout for a pasted position. |
 | `src/components/MapView.tsx` | Canvas 2D map with an orthographic camera (pan, zoom, yaw, pitch). |
 | `src/components/LocationPicker.tsx` | Type-to-filter location list. |
 | `src/App.tsx` | State, layout, result panels. |

@@ -1,10 +1,20 @@
 ---
 title: Changelog
 tags: [changelog]
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # Changelog
+
+## 2026-11-28 — A snare right here
+
+Type: Added. Effort: L1.
+
+- Scout: paste `/showlocation` output and see what a snare at that spot pulls out: each destination whose traffic crosses it, the origins covered in full or in part, heaviest first. Picking one loads it as the plan. Same pasted position as Verify, and it shows on the map.
+- `/showlocation` in the page is a button that copies the command.
+- Scout: **Count traffic between** switches kinds of place on or off (planets, moons, stations, L-points, gateways, asteroid bases), with presets for planets only and stations + gateways. Skipped kinds are left out as scan destinations and as origins in the scan and in *Find the best catch*. A search setting: not carried in the link or saved plans.
+- Scout: **Easy to reach** (Ignore, Prefer, Strongly) marks a spot down by how far out from its destination it sits: half its weight at 500 km or 100 km. Every scout result now says how to get there without timing a drop-out: from the destination, fly so far toward a named marker (`flyOut` in `src/lib/plan.ts`). Fly in shows the same line for the plan.
+- `src/lib/hits.ts` (`snareHits`): last run of each plotted route only, and not inside a destination's arrival sphere.
 
 ## 2026-11-26 — Game data baked at deploy
 
@@ -12,7 +22,7 @@ Type: Changed. Effort: L1.
 
 - Pages bakes `public/data` from the newest sc-gamedata-dumps releases on every deploy (LIVE: latest release, PTU: newest prerelease); no more data commits or data pull requests, which `main`'s required `check` blocked.
 - `data-sync.yml` redeploys daily (skipped when `data/source.json` on the site already shows the same tags and revisions) and when sc-gamedata dispatches it after a publish.
-- The committed `universe*.json` stay as the `npm run dev` fallback, refreshed to LIVE 4.10.201.48085 r4 and PTU 5.0.202.35026 r4.
+- The committed `universe*.json` stay as the `npm run dev` fallback.
 
 ## 2026-11-24 — Levski, and PTU data
 

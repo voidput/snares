@@ -428,19 +428,22 @@ export function bestCatches(
     standoff?: number;
     /** How far a target may move after stopping at an orbital marker, metres. */
     drift?: number;
+    /** Which places count as origins; all of them when unset. */
+    include?: (body: Body) => boolean;
   },
 ): Catch[] {
   const weigh = (b: Body) => weightOf(b, options.weights);
   const drift = options.drift ?? POINT_SPREAD;
+  const include = options.include ?? (() => true);
   if (options.mode === "dampen") {
-    return bestHolds(bodies, dest, options.dampenRange ?? 0, options.spread, weigh, drift, options.limit);
+    return bestHolds(bodies, dest, options.dampenRange ?? 0, options.spread, weigh, drift, include, options.limit);
   }
   const corridorOptions = { radius: options.radius, arrival: effectiveArrival(dest, options.standoff ?? 0) };
   const ignore = new Set([anchorOf(dest)]);
 
   // Surface locations stand for their body, which is already a candidate.
   const candidates = bodies
-    .filter((b) => b.kind !== "star" && b.kind !== "marker" && !b.hidden && !b.on && anchorOf(b) !== anchorOf(dest))
+    .filter((b) => b.kind !== "star" && b.kind !== "marker" && !b.hidden && !b.on && anchorOf(b) !== anchorOf(dest) && include(b))
     .filter((b) => distance(b.pos, dest.pos) > corridorOptions.arrival + options.radius)
     // A jump with a body in the way comes in from that body's orbital marker instead.
     .map((b) => ({ b, route: plotted({ id: b.id, label: b.name, origin: b.pos, spread: spreadOf(b, options.spread) }, dest, bodies, drift) }))
@@ -566,11 +569,12 @@ function bestHolds(
   spread: SpreadMode,
   weigh: (body: Body) => number,
   drift: number,
+  include: (body: Body) => boolean,
   limit?: number,
 ): Catch[] {
   const ignore = new Set([anchorOf(dest)]);
   const plottedRoutes = bodies
-    .filter((b) => b.kind !== "star" && b.kind !== "marker" && !b.hidden && !b.on && anchorOf(b) !== anchorOf(dest))
+    .filter((b) => b.kind !== "star" && b.kind !== "marker" && !b.hidden && !b.on && anchorOf(b) !== anchorOf(dest) && include(b))
     .filter((b) => distance(b.pos, dest.pos) > arrivalOf(dest))
     .map((b) => ({ b, route: plotted({ id: b.id, label: b.name, origin: b.pos, spread: spreadOf(b, spread) }, dest, bodies, drift) }))
     .filter(({ b, route }) => obstructions(route.origin, dest.pos, bodies, new Set([...ignore, b.id])).length === 0);
@@ -633,6 +637,60 @@ function bestHolds(
     for (const id of ids) grouped.add(id);
   }
   return rankCatches(groups, limit);
+}
+
+export interface FlyOut {
+  /** The place to start from. */
+  from: Body;
+  /** The marker to point the nose at. */
+  toward: Body;
+  /** How far from `from`'s centre the spot is, metres: what its marker reads on arrival. */
+  distance: number;
+  /** How far off that line the spot sits, metres. */
+  miss: number;
+}
+
+/**
+ * The no-timing way to a spot: start at `from`, point at another marker, and
+ * fly until `from` is `distance` behind. Picks the marker whose line passes
+ * closest to the spot. Undefined when no marker lies on the spot's side.
+ */
+export function flyOut(spot: Vec3, from: Body, bodies: Body[]): FlyOut | undefined {
+  const rel = sub(spot, from.pos);
+  const out = Math.hypot(rel[0], rel[1], rel[2]);
+  let best: FlyOut | undefined;
+  for (const toward of bodies) {
+    if (toward.kind === "star" || toward.kind === "asteroid" || toward.hidden || toward.on || anchorOf(toward) === anchorOf(from)) continue;
+    const dir = normalize(sub(toward.pos, from.pos));
+    const along = dot(rel, dir);
+    if (along <= 0) continue;
+    const miss = Math.sqrt(Math.max(0, out * out - along * along));
+    if (!best || miss < best.miss) best = { from, toward, distance: out, miss };
+  }
+  return best;
+}
+
+/**
+ * How much a spot is marked down for being hard to reach: 1 right at the
+ * start, a half when the flight out to it is `half` metres long.
+ */
+export const easeFactor = (sublight: number, half: number): number => (half > 0 && Number.isFinite(half) ? half / (half + Math.max(0, sublight)) : 1);
+
+/** The kinds of place the searches can be narrowed to. */
+export type PlaceGroup = "planet" | "moon" | "station" | "lagrange" | "jump" | "asteroid";
+export const PLACE_GROUPS: { id: PlaceGroup; label: string }[] = [
+  { id: "planet", label: "Planets" },
+  { id: "moon", label: "Moons" },
+  { id: "station", label: "Stations" },
+  { id: "lagrange", label: "L-points" },
+  { id: "jump", label: "Gateways" },
+  { id: "asteroid", label: "Asteroid bases" },
+];
+
+/** The group a place falls in. Platforms and other oddments count as stations. */
+export function groupOf(body: Body): PlaceGroup {
+  const kind = body.kind;
+  return kind === "planet" || kind === "moon" || kind === "lagrange" || kind === "jump" || kind === "asteroid" ? kind : "station";
 }
 
 /** Places worth scanning as a destination: ones pilots actually fly to. */

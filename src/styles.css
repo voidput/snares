@@ -126,6 +126,41 @@ code {
   border-radius: 3px;
 }
 
+/* A chip that switches a kind of place on or off. */
+.chip.toggle {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.chip.toggle.on {
+  opacity: 1;
+  text-decoration: none;
+  border-color: rgba(var(--accent-rgb), 0.7);
+  background: rgba(var(--accent-rgb), 0.08);
+}
+
+/* A chat command that copies itself when pressed. */
+button.command {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0 5px 0 0;
+  border-color: var(--line-2);
+  border-radius: 3px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  vertical-align: baseline;
+}
+button.command code {
+  background: none;
+}
+.command-state {
+  color: var(--accent);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .splash {
   height: 100%;
   display: grid;
