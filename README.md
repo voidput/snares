@@ -1,3 +1,5 @@
+> **Moved.** Snares is now part of StarOrg Lab: https://lab.starorg.tools/snares.html (source: https://github.com/voidput/starorg-lab, history kept under `src/snares/`). This repository is archived; snare.starorg.tools redirects there (and offers saved plans as a download first).
+
 # Snares
 
 Quantum interdiction planner for Star Citizen. Pick where targets come from and

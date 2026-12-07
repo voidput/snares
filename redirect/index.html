@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Snares has moved to StarOrg Lab</title>
+<link rel="canonical" href="https://lab.starorg.tools/snares.html" />
+<script>
+  // Share links carry the plan in the query and hash, so both go along.
+  const target = "https://lab.starorg.tools/snares.html" + location.search + location.hash;
+  // Saved plans belong to this address and cannot follow a redirect: anyone who has some
+  // gets to download them first. Once downloaded, later visits go straight through.
+  let plans = [];
+  try {
+    const stored = JSON.parse(localStorage.getItem("snares.plans.v1") || "[]");
+    if (Array.isArray(stored) && !localStorage.getItem("snares.moved")) plans = stored.filter((p) => p && p.state);
+  } catch {}
+  if (!plans.length) location.replace(target);
+</script>
+<style>html,body{background:#020617;color:#f8fafc;font:16px/1.5 system-ui,sans-serif;margin:0}main{max-width:40rem;margin:15vh auto;padding:0 1rem}a{color:#3cc8ff}button{font:inherit;padding:.5rem 1rem;border:0;border-radius:8px;background:#2563eb;color:#fff;cursor:pointer}</style>
+</head>
+<body>
+<main>
+<h1>Snares has moved</h1>
+<p>The planner now lives at <a id="to" href="https://lab.starorg.tools/snares.html">lab.starorg.tools/snares.html</a>.</p>
+<div id="saved" hidden>
+<p>You have <span id="count"></span> saved in this browser. They can't move by themselves: download them here, then use Import under Plans on the new page.</p>
+<button id="download" type="button">Download saved plans</button>
+</div>
+</main>
+<script>
+  document.getElementById("to").href = target;
+  if (plans.length) {
+    document.getElementById("count").textContent = plans.length === 1 ? "1 plan" : plans.length + " plans";
+    document.getElementById("saved").hidden = false;
+    document.getElementById("download").onclick = () => {
+      const exported = new Date().toISOString();
+      const file = { app: "snares", version: 1, exported, plans: plans.map((p) => ({ name: p.name, savedAt: p.savedAt, plan: p.state })) };
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
+      link.download = "snares-plans-" + exported.slice(0, 10) + ".json";
+      link.click();
+      try { localStorage.setItem("snares.moved", "1"); } catch {}
+    };
+  }
+</script>
+</body>
+</html>
